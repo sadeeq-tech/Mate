@@ -1,0 +1,13 @@
+MATE - JAGORA
+1. Supabase: bude project, SQL Editor, gudanar da setup.sql.
+   (Idan ka riga ka gudanar da tsohon setup.sql, yi amfani da tsohon-project: upgrade.sql sannan credit.sql,
+   amma wadanda ba ka gudanar ba kawai.)
+2. An riga an saka asusun OPay a public/index.html.
+3. GitHub: Settings > Secrets and variables > Actions > Variables:
+   SUPABASE_URL da SUPABASE_ANON_KEY  (KADA ka saka service_role)
+4. GitHub: dora public/index.html, public/sw.js, render.yaml, .github/workflows/apk.yml
+5. APK: Actions > Gina APK > Artifacts > Mate-apk
+6. Render: New > Blueprint, zabi repository, saka makullan biyu.
+7. Supabase: Authentication > URL Configuration, saka adireshin Render.
+8. Yi rajista, sannan a SQL Editor (saka email dinka):
+   update profiles set role='admin' where id=(select id from auth.users where email='KA@EMAIL.COM');

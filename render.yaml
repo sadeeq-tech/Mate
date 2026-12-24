@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: kanomate
+    runtime: static
+    buildCommand: curl -fsSL -o public/supabase.js https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js && sed -i "s|SAKA_PROJECT_URL|$SUPABASE_URL|; s|SAKA_ANON_KEY|$SUPABASE_ANON_KEY|" public/index.html
+    staticPublishPath: ./public
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false

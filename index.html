@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ha"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mate</title>
+<style>
+:root{--g:#079455;--t:#dcf5e6;--bg:#f8f9f8;--c:#fff;--x:#0b1533;--m:#667085;--l:#e6e8ec}
+.dark{--t:#123d2a;--bg:#0f1512;--c:#18201c;--x:#eef4f0;--m:#9aa8a0;--l:#2a352f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--x);font:15px system-ui,sans-serif}
+#app{max-width:560px;margin:auto;padding:16px 16px 90px}
+header,.row{display:flex;gap:10px;align-items:center}header b{font-size:24px;margin-right:auto}header span,a.go{color:var(--g)}
+h1{margin:18px 0 4px;font-size:30px}p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}small{color:var(--m)}a{color:inherit;text-decoration:none}
+.card{background:var(--c);border:1px solid var(--l);border-radius:14px;padding:14px;margin:12px 0}
+.card>img{width:100%;border-radius:10px;max-height:320px;object-fit:cover}
+.av{width:42px;height:42px;border-radius:50%;background:var(--t);object-fit:cover;display:grid;place-items:center;font-weight:700;flex:none}
+input,textarea,select{width:100%;padding:12px;margin:5px 0;border:1px solid var(--l);border-radius:10px;background:var(--c);color:var(--x);font:inherit}
+button,.btn{background:var(--g);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:600 14px system-ui;cursor:pointer}
+button.s{background:var(--t);color:var(--g)}button.r{background:#d92d20}
+.price{color:var(--g);font-size:22px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--c);border-top:1px solid var(--l);display:flex;justify-content:center}
+nav a{flex:1;max-width:110px;text-align:center;padding:8px;font-size:12px;color:var(--m)}nav a.on{color:var(--g);background:var(--t);border-radius:10px}
+</style></head><body><div id="app"></div>
+<script src="supabase.js"></script>
+<script>
+// SAKA NAKA A NAN (Supabase > Project Settings > API)
+const URL_ = 'SAKA_PROJECT_URL', KEY = 'SAKA_ANON_KEY';
+// ASUSUN BANKI DA ZA A TURA KUDI
+const BANK='OPay · 9060552569 · Abubakar Lawal';
+const $=s=>document.querySelector(s), app=$('#app');
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+if(!URL_.startsWith('https'))app.innerHTML='<h1>Saita Supabase</h1><p>Saka Project URL da anon key a cikin index.html.</p>';
+const sb=supabase.createClient(URL_.startsWith('https')?URL_:'https://x.supabase.co',KEY);
+let me, timer, run=0;
+if(localStorage.dark)document.body.classList.add('dark');
+
+const ok=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
+const av=p=>p?.avatar?`<img class="av" loading="lazy" src="${e(p.avatar)}" alt="">`:`<span class="av">${e((p?.name||'?')[0])}</span>`;
+const who=(p,t)=>`<div class="row">${av(p)}<div><b>${e(p.name)}</b>${p.role!='student'?' ✔️':''}<br><small>${e(p.school)} ${t?new Date(t).toLocaleString():''}</small></div></div>`;
+const inp=(n,l,type='text',req='')=>`<input name="${n}" type="${type}" placeholder="${l}" aria-label="${l}" ${req}>`;
+
+async function upload(f){
+ if(!f||!f.size)return null;
+ if(f.type.startsWith('image/')){const i=await createImageBitmap(f),k=Math.min(1,720/Math.max(i.width,i.height)),c=document.createElement('canvas');
+  c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+  f=new File([await new Promise(r=>c.toBlob(r,'image/jpeg',.6))],'a.jpg',{type:'image/jpeg'})}
+ if(f.type.startsWith('audio/')&&f.size>524288){alert('Sautin ya yi girma (iyaka 500KB)');throw 0}
+ const path=me.id+'/'+Date.now()+'.'+f.name.split('.').pop();
+ ok(await sb.storage.from('media').upload(path,f));
+ return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+}
+function onForm(id,fn){const f=$(id);if(f)f.onsubmit=async ev=>{ev.preventDefault();const b=f.querySelector('button');b.disabled=true;
+ try{await fn(Object.fromEntries(new FormData(f)),f)}finally{b.disabled=false}}}
+
+const forms={
+ post:[['body','Me kake tunani?'],['img','Hoto','file']],
+ story:[['body','Story dinka (awa 24)'],['img','Hoto','file']],
+ hostel:[['title','Sunan hostel'],['place','Wuri'],['price','Kudi a shekara (₦)','number'],['body','Bayani: gado, ruwa, wuta, WiFi'],['img','Hoto','file']],
+ roommate:[['title','Me kake nema?'],['price','Kasafin kudi (₦)','number'],['body','Bayani']],
+ material:[['title','Suna (misali JAMB Biology 2024)'],['place','Darasi'],['img','Fayil (PDF ko hoto)','file']],
+ question:[['title','Tambayarka'],['place','Darasi'],['body','Karin bayani']],
+ room:[['title','Sunan room'],['body','Bayani']],
+ news:[['body','Sanarwa ga dukan dalibai']]};
+
+async function list(kind,box,n=10){
+ let q=sb.from('items').select('*,profiles(*),likes(user_id)').eq('kind',kind).order('created_at',{ascending:false}).limit(n);
+ if(kind=='story')q=q.gt('created_at',new Date(Date.now()-864e5).toISOString());
+ const rows=ok(await q);
+ box.innerHTML=rows.map(card).join('')||'<div class="card">Babu komai tukuna. Ka zama na farko.</div>';
+ if(rows.length==n){const b=document.createElement('button');b.textContent='Kara gani';b.onclick=()=>list(kind,box,n+10);box.append(b)}
+}
+function card(x){
+ const mine=x.user_id==me.id, liked=x.likes.some(l=>l.user_id==me.id);
+ return `<div class="card" data-s="${e([x.title,x.body,x.place,x.profiles.name].join(' ').toLowerCase())}">${who(x.profiles,x.created_at)}
+ ${x.title?`<h3>${e(x.title)}</h3>`:''}${x.place?`<small>📍 ${e(x.place)}</small>`:''}<p>${e(x.body)}</p>
+ ${x.img?(x.img.endsWith('.pdf')?`<a class="go" href="${e(x.img)}" target="_blank" rel="noopener">📄 Bude PDF</a>`:`<button class="s" data-img="${e(x.img)}" onclick="pic(this)">🖼️ Duba hoto</button>`):''}
+ ${x.price!=null?`<div class="price">₦${x.price.toLocaleString()}</div>`:''}
+ ${x.approved?'':'<small>⏳ Ana jiran admin ya tabbatar</small>'}
+ <div class="row"><button class="s" onclick="like(${x.id},${liked})">${liked?'❤️':'🤍'} ${x.likes.length}</button>
+ <a class="btn" href="#thread/${x.id}">${x.kind=='room'?'Shiga':'Amsa'}</a>
+ ${!mine?`<a class="go" href="#chat/${x.user_id}">Tura sako</a>`:''}
+ ${!x.approved&&me.role=='admin'?`<button onclick="approve(${x.id})">Tabbatar</button>`:''}
+ ${mine||me.role=='admin'?`<button class="r" onclick="del(${x.id})">Share</button>`:''}</div></div>`;
+}
+window.pic=b=>{const i=new Image();i.src=b.dataset.img;i.style.width='100%';b.replaceWith(i)};
+window.like=async(id,on)=>{ok(on?await sb.from('likes').delete().match({item_id:id,user_id:me.id}):await sb.from('likes').insert({item_id:id}));route()};
+window.del=async id=>{if(confirm('A share?')){ok(await sb.from('items').delete().eq('id',id));route()}};
+window.approve=async id=>{ok(await sb.from('items').update({approved:true}).eq('id',id));route()};
+window.setU=async(uid,new_role,ban)=>{if(confirm('Ka tabbata?')){ok(await sb.rpc('admin_set',{uid,new_role,ban}));route()}};
+
+async function feed(title,kinds,intro=''){
+ let k=kinds[0][0];
+ app.insertAdjacentHTML('beforeend',`<h1>${title}</h1>${intro}
+ <div class="row">${kinds.map(x=>`<button class="s" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>
+ <input id="find" type="search" placeholder="Bincika..." aria-label="Bincika"><div id="add"></div><div id="list"></div>`);
+ $('#find').oninput=ev=>document.querySelectorAll('[data-s]').forEach(c=>c.hidden=!c.dataset.s.includes(ev.target.value.toLowerCase()));
+ const box=$('#list');
+ const show=async()=>{
+  const can=!['room','news'].includes(k)||me.role=='admin';
+  $('#add').innerHTML=can?`<details class="card"><summary>➕ Kara sabo</summary><form id="nf">${forms[k].map(([n,l,t])=>t=='file'?`<small>${l}</small>${inp(n,l,t)}`:inp(n,l,t,n=='place'?'':'required')).join('')}<button>Wallafa</button></form></details>`:'';
+  onForm('#nf',async(d,f)=>{d.img=await upload(d.img);if(d.price)d.price=+d.price;ok(await sb.from('items').insert({...d,kind:k}));f.reset();await list(k,box)});
+  await list(k,box)};
+ document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{k=b.dataset.k;show()});
+ await show();
+}
+
+async function live(load,row,send){
+ app.insertAdjacentHTML('beforeend','<div id="msgs"></div><form id="send" class="row"><input name="body" placeholder="Rubuta sako..." required maxlength="2000"><button>Tura</button></form>');
+ const mine=run;let last=0,busy;
+ const draw=async()=>{if(busy||document.hidden)return;busy=true;try{const d=ok(await load(last)).sort((a,b)=>a.id-b.id);
+  if(mine==run&&d.length){last=d[d.length-1].id;$('#msgs').insertAdjacentHTML('beforeend',d.map(row).join(''))}}finally{busy=false}};
+ onForm('#send',async(d,f)=>{await send(d.body);f.reset();await draw()});
+ await draw();if(mine==run)timer=setInterval(draw,8000);
+}
+const text=t=>t.startsWith(URL_+'/storage/v1/object/public/media/')?`<audio controls preload="none" src="${e(t)}"></audio>`:`<p>${e(t)}</p>`;
+
+window.review=async(tid,yes)=>{if(confirm(yes?'Ka tabbata kudin ya shigo?':'A ki?')){ok(await sb.rpc('review_topup',{tid,yes}));route()}};
+const stat={pending:'⏳ Ana jira',approved:'✅ An tabbatar',rejected:'❌ An ki'};
+const pages={
+ async credit(){
+  const w=ok(await sb.rpc('my_credit'));
+  const t=ok(await sb.from('topups').select('*').eq('user_id',me.id).order('id',{ascending:false}).limit(10));
+  app.insertAdjacentHTML('beforeend',`<h1>MateCredit</h1><div class="card"><div class="price">${w.free+w.paid}</div><p>Kyauta na yau: ${w.free}\nWanda ka saya: ${w.paid}</p><small>Post: 20 · Sako ko amsa: 5</small></div>
+  <form id="tp" class="card"><p>₦1 = 1 credit. Tura kudi zuwa:\n<b>${e(BANK)}</b></p>${inp('amount','Adadin da ka tura (₦)','number','required min="100" max="100000"')}${inp('sender','Sunan asusun da ka tura daga ciki','text','required')}<button>Na tura kudi</button></form>`+t.map(x=>`<div class="card">₦${x.amount} · ${stat[x.status]}</div>`).join(''));
+  onForm('#tp',async d=>{ok(await sb.from('topups').insert({amount:+d.amount,sender:d.sender}));route()});
+ },
+ async gida(){
+  const n=ok(await sb.from('items').select('body').eq('kind','news').order('created_at',{ascending:false}).limit(1))[0];
+  await feed(`Sannu, ${e(me.name)}! 👋`,[['post','Posts'],['story','Stories']],n?`<div class="card">📢 ${e(n.body)}</div>`:'')},
+ hostel:()=>feed('Hostel & Abokai 🏠',[['hostel','Hostel'],['roommate','Abokan zama']]),
+ karatu:()=>feed('Karatu 📖',[['material','Past questions & notes'],['question','Tambaya da amsa']],'<a class="go" href="#malamai">🎓 Duba Malamai</a>'),
+ room:()=>feed('Room Chat 💬',[['room','Rooms']]),
+ async thread(id){
+  const x=ok(await sb.from('items').select('*,profiles(*),likes(user_id)').eq('id',+id).single());
+  app.insertAdjacentHTML('beforeend',card(x));
+  await live(n=>sb.from('items').select('id,body,created_at,profiles(*)').eq('parent',x.id).gt('id',n).order('id',{ascending:false}).limit(20),
+   r=>`<div class="card">${who(r.profiles,r.created_at)}<p>${e(r.body)}</p></div>`,
+   async body=>ok(await sb.from('items').insert({kind:'reply',parent:x.id,body})));
+ },
+ async sakonni(){
+  const m=ok(await sb.from('dms').select('*').order('created_at',{ascending:false}).limit(60));
+  const last=new Map();m.forEach(d=>{const o=d.sender==me.id?d.receiver:d.sender;if(!last.has(o))last.set(o,d)});
+  const ps=last.size?ok(await sb.from('profiles').select('*').in('id',[...last.keys()])):[];
+  app.insertAdjacentHTML('beforeend','<h1>Sakonni</h1>'+([...last].map(([id,d])=>{const p=ps.find(p=>p.id==id);return `<a href="#chat/${id}"><div class="card">${who(p,d.created_at)}<p>${d.body.startsWith(URL_)?'🎤 Sako na murya':e(d.body)}</p></div></a>`}).join('')||'<p>Babu sako tukuna. Danna "Tura sako" a kan post don farawa.</p>'));
+ },
+ async chat(id){
+  const p=ok(await sb.from('profiles').select('*').eq('id',id).single());
+  app.insertAdjacentHTML('beforeend',`<div class="card">${who(p)}</div>`);
+  await live(n=>sb.from('dms').select('id,sender,body').gt('id',n).or(`and(sender.eq.${me.id},receiver.eq.${p.id}),and(sender.eq.${p.id},receiver.eq.${me.id})`).order('id',{ascending:false}).limit(20),
+   d=>`<div class="card" style="${d.sender==me.id?'margin-left:20%;background:var(--t)':'margin-right:20%'}">${text(d.body)}</div>`,
+   async body=>ok(await sb.from('dms').insert({receiver:p.id,body})));
+  $('#send').insertAdjacentHTML('afterend','<label class="card row">🎤 Tura murya<input id="voice" type="file" accept="audio/*" capture></label>');
+  $('#voice').onchange=async ev=>{const u=await upload(ev.target.files[0]);if(u)ok(await sb.from('dms').insert({receiver:p.id,body:u}));ev.target.value=''};
+ },
+ async malamai(){
+  const t=ok(await sb.from('profiles').select('*').eq('role','teacher').eq('banned',false));
+  const v=ok(await sb.from('items').select('place,price').eq('kind','rating'));
+  const star=id=>{const r=v.filter(x=>x.place==id);return r.length?'⭐ '+(r.reduce((a,x)=>a+x.price,0)/r.length).toFixed(1)+' ('+r.length+')':'Ba a kimanta ba'};
+  window.rate=async(id,n)=>{ok(await sb.from('items').delete().match({kind:'rating',place:id,user_id:me.id}));ok(await sb.from('items').insert({kind:'rating',place:id,price:n}));route()};
+  app.insertAdjacentHTML('beforeend','<h1>Malamai 🎓</h1>'+(t.map(p=>`<div class="card">${who(p)}<p>${e(p.subject)}</p><p>${star(p.id)}</p>${p.id!=me.id?`<select onchange="rate('${p.id}',+this.value)"><option disabled selected>Kimanta</option>${[5,4,3,2,1].map(n=>`<option value="${n}">${n} ⭐</option>`).join('')}</select>`:''}<a class="btn" href="#chat/${p.id}">Tambayi</a></div>`).join('')||'<p>Ba a tabbatar da malami ba tukuna.</p>'));
+ },
+ async profile(){
+  const c=ok(await sb.from('items').select('id').eq('user_id',me.id).eq('kind','post')).length;
+  app.insertAdjacentHTML('beforeend',`<h1>Profile</h1><div class="card">${who(me)}<p>${e(me.course)} ${e(me.level)}</p><small>Posts: ${c} · XP: ${c*10} · Level ${Math.floor(c/50)+1}</small></div>
+  <form id="pf" class="card">${[['name','Suna'],['school','Makaranta'],['course','Course'],['level','Level'],['subject','Darasin da kake koyarwa (malamai)']].map(([n,l])=>`<small>${l}</small><input name="${n}" value="${e(me[n])}" ${n=='name'?'required':''}>`).join('')}<small>Hoto</small>${inp('avatar','Hoto','file')}<button>Ajiye</button></form>
+  <form id="pw" class="card">${inp('password','Sabuwar kalmar sirri','password','required minlength="8"')}<button>Canza</button></form>
+  <div class="row"><button class="s" id="dk">🌙 Yanayin duhu</button>${me.role=='admin'?'<a class="btn" href="#admin">Admin</a>':''}<button class="r" id="out">Fita</button></div>`);
+  onForm('#pf',async d=>{const u=await upload(d.avatar);if(u)d.avatar=u;else delete d.avatar;ok(await sb.from('profiles').update(d).eq('id',me.id));me={...me,...d};route()});
+  onForm('#pw',async(d,f)=>{ok(await sb.auth.updateUser(d));f.reset();alert('An canza')});
+  $('#dk').onclick=()=>localStorage.dark=document.body.classList.toggle('dark')?'1':'';
+  $('#out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+ },
+ async admin(){
+  if(me.role!='admin')return;
+  const n=async(t,f={})=>(await sb.from(t).select('*',{count:'exact',head:true}).match(f)).count;
+  const users=ok(await sb.from('profiles').select('*').order('created_at',{ascending:false}).limit(200));
+  app.insertAdjacentHTML('beforeend',`<h1>Super Admin 🛡️</h1><div class="card">Dalibai: <b>${await n('profiles')}</b><br>Rooms: <b>${await n('items',{kind:'room'})}</b><br>Hostel da ke jira: <b>${await n('items',{kind:'hostel',approved:false})}</b></div>`);
+  const tp=ok(await sb.from('topups').select('*,profiles(name)').eq('status','pending').order('id'));
+  app.insertAdjacentHTML('beforeend','<h2>Kudin da ke jira</h2>'+(tp.map(x=>`<div class="card"><b>${e(x.profiles.name)}</b><p>₦${x.amount} daga ${e(x.sender)}</p><div class="row"><button onclick="review(${x.id},true)">Tabbatar</button><button class="r" onclick="review(${x.id},false)">Ki</button></div></div>`).join('')||'<p>Babu.</p>'));
+  await feed('Gudanarwa',[['hostel','Hostels'],['room','Rooms'],['news','Sanarwa']]);
+  app.insertAdjacentHTML('beforeend','<h2>Masu amfani</h2>'+users.filter(u=>u.id!=me.id).map(u=>`<div class="card">${who(u)}<div class="row"><button onclick="setU('${u.id}','${u.role=='teacher'?'student':'teacher'}',${u.banned})">${u.role=='teacher'?'Cire malami':'Maida malami'}</button><button class="r" onclick="setU('${u.id}','${u.role}',${!u.banned})">${u.banned?'Bude':'Ban'}</button></div></div>`).join(''));
+ }
+};
+
+async function route(){
+ if(!me)return;clearInterval(timer);run++;
+ const [p,id]=(location.hash.slice(1)||'gida').split('/');
+ app.innerHTML=`<header><b><span>Mate</span></b><a id="bal" href="#credit">💰</a><a href="#sakonni">✉️ Sakonni</a></header>`;
+ sb.rpc('my_credit').then(r=>{if(r.data&&$('#bal'))$('#bal').textContent='💰 '+(r.data.free+r.data.paid)});
+ await (pages[p]||pages.gida)(id);
+ document.querySelector('nav')?.remove();
+ document.body.insertAdjacentHTML('beforeend','<nav>'+[['gida','🏠','Gida'],['hostel','🏢','Hostel'],['karatu','📖','Karatu'],['room','💬','Room'],['profile','👤','Profile']].map(([k,i,l])=>`<a href="#${k}" class="${p==k?'on':''}">${i}<br>${l}</a>`).join('')+'</nav>');
+}
+function login(){
+ app.innerHTML=`<h1>Mate</h1><p>Shiga ko ka bude sabon asusu.</p><form id="lg" class="card">${inp('name','Suna (sabon asusu)')}${inp('school','Makaranta (sabon asusu)')}${inp('email','Email','email','required')}${inp('password','Kalmar sirri','password','required minlength="8"')}<button>Shiga</button> <button type="button" class="s" id="up">Bude asusu</button></form>`;
+ onForm('#lg',async d=>{ok(await sb.auth.signInWithPassword({email:d.email,password:d.password}));start()});
+ $('#up').onclick=async()=>{const f=$('#lg');if(!f.reportValidity())return;const {email,password,name,school}=Object.fromEntries(new FormData(f));
+  if(!name)return alert('Saka sunanka');ok(await sb.auth.signUp({email,password,options:{data:{name,school}}}));alert('Duba email dinka don tabbatarwa, sannan ka shiga.')};
+}
+async function start(){
+ const {data:{session}}=await sb.auth.getSession();if(!session)return login();
+ me=ok(await sb.from('profiles').select('*').eq('id',session.user.id).single());
+ if(me.banned){app.innerHTML='<h1>An dakatar da asusunka</h1>';me=null;return}
+ route();
+}
+onhashchange=route;
+if('serviceWorker'in navigator&&!window.Capacitor)navigator.serviceWorker.register('sw.js');
+if(URL_.startsWith('https'))start();
+</script></body></html>
